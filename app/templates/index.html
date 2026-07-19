@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Chatbot — Powered by Ollama</title>
+<meta name="description" content="A simple, fast AI chatbot powered by Ollama with TinyLlama and FastAPI.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <!-- Background Orbs -->
+    <div class="bg-orb bg-orb--1"></div>
+    <div class="bg-orb bg-orb--2"></div>
+    <div class="bg-orb bg-orb--3"></div>
+
+    <div class="app">
+        <!-- Header -->
+        <header class="header">
+            <div class="header__brand">
+                <div class="header__icon">👾</div>
+                <div>
+                    <div class="header__title">AI Chatbot</div>
+                    <div class="header__subtitle">Powered by Ollama · TinyLlama</div>
+                </div>
+            </div>
+            <div class="header__actions">
+                {% if session_id %}
+                <a href="/clear?session_id={{ session_id }}" class="header__new-chat" title="Start a new conversation">
+                    <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+                    New Chat
+                </a>
+                {% endif %}
+                <div class="header__status">
+                    <div class="header__status-dot"></div>
+                    Online
+                </div>
+            </div>
+        </header>
+
+        <!-- Chat Area -->
+        <div class="chat" id="chat">
+            {% if not history %}
+            <!-- Welcome screen shown if there is no chat history -->
+            <div class="chat__welcome" id="welcome">
+                <div class="chat__welcome-icon">🌟</div>
+                <h2>How can I help you today?</h2>
+                <p>I'm an AI assistant powered by ollama with TinyLlama</p>div>
+                <div class="chat__suggestions">
+                    <div class="chat__suggestion-text">Click to try prompts:</div>
+                    
+                    <form action="/#bottom" method="post" style="display: inline;">
+                        <input type="hidden" name="prompt" value="Explain Python decorators in simple terms">
+                        <input type="hidden" name="prompt_type" value="python">
+                        {% if session_id %}
+                        <input type="hidden" name="session_id" value="{{ session_id }}">
+                        {% endif %}
+                        <button type="submit" class="chat__suggestion">Explain Python decorators</button>
+                    </form>
+
+                    <form action="/#bottom" method="post" style="display: inline;">
+                        <input type="hidden" name="prompt" value="Write a SQL query for top 5 users">
+                        <input type="hidden" name="prompt_type" value="sql">
+                        {% if session_id %}
+                        <input type="hidden" name="session_id" value="{{ session_id }}">
+                        {% endif %}
+                        <button type="submit" class="chat__suggestion">Write a SQL query for top 5 users</button>
+                    </form>
+
+                    <form action="/#bottom" method="post" style="display: inline;">
+                        <input type="hidden" name="prompt" value="What is an API?">
+                        <input type="hidden" name="prompt_type" value="assistant">
+                        {% if session_id %}
+                        <input type="hidden" name="session_id" value="{{ session_id }}">
+                        {% endif %}
+                        <button type="submit" class="chat__suggestion">What is an API?</button>
+                    </form>
+
+                    <form action="/#bottom" method="post" style="display: inline;">
+                        <input type="hidden" name="prompt" value="Draft a professional email">
+                        <input type="hidden" name="prompt_type" value="email">
+                        {% if session_id %}
+                        <input type="hidden" name="session_id" value="{{ session_id }}">
+                        {% endif %}
+                        <button type="submit" class="chat__suggestion">Draft a professional email</button>
+                    </form>
+                </div>
+            </div>
+            {% else %}
+                <!-- Loop over the conversation history sent by Python server -->
+                {% for message in history %}
+                <div class="message message--{% if message.role == 'user' %}user{% else %}ai{% endif %}">
+                    <div class="message__avatar">
+                        {% if message.role == 'user' %}👤 {% else %}👾{% endif %}
+                    </div>
+                    <div class="message__container">
+                        <div class="message__content">
+                            {% if message.role == 'user' %}
+                                {{ message.content }}
+                            {% else %}
+                                <!-- AI replies are pre-rendered into HTML formatting on the server -->
+                                {{ message.content | safe }}
+                            {% endif %}
+                        </div>
+                        
+                        <!-- Show metadata if available on assistant message -->
+                        {% if message.role == 'assistant' and message.metadata %}
+                        <div class="message__meta">
+                            {{ message.metadata.model }} · {{ message.metadata.response_time }}s · style: {{ message.metadata.prompt_type }}
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+                
+                <!-- Anchor element for auto-scrolling to the bottom of the log -->
+                <div id="bottom"></div>
+            {% endif %}
+        </div>
+
+        <!-- Input Form (Standard HTML POST, no JS) -->
+        <div class="input-area">
+            <form class="input-area__form-wrapper" action="/#bottom" method="post">
+                <div class="prompt-selector-container">
+                    <label for="promptTypeSelect" class="prompt-selector-label">Prompt Style:</label>
+                    <select id="promptTypeSelect" name="prompt_type" class="prompt-selector">
+                        <option value="assistant" {% if prompt_type == 'assistant' %}selected{% endif %}>Default Assistant</option>
+                        <option value="sql" {% if prompt_type == 'sql' %}selected{% endif %}>SQL Expert</option>
+                        <option value="python" {% if prompt_type == 'python' %}selected{% endif %}>Python Tutor</option>
+                        <option value="email" {% if prompt_type == 'email' %}selected{% endif %}>Email Writer</option>
+                    </select>
+                </div>
+                
+                <!-- Keep track of the session ID across requests -->
+                {% if session_id %}
+                <input type="hidden" name="session_id" value="{{ session_id }}">
+                {% endif %}
+
+                <div class="input-area__form">
+                    <input
+                        type="text"
+                        class="input-area__input"
+                        id="promptInput"
+                        name="prompt"
+                        placeholder="Type your message..."
+                        required
+                        autocomplete="off"
+                        autofocus
+                    >
+                    <button type="submit" class="input-area__send" id="sendBtn" title="Send message">
+                        <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                    </button>
+                </div>
+            </form>
+            <div class="input-area__hint">Press <strong>Enter</strong> or click the arrow to send your message</div>
+        </div>
+    </div>
+</body>
+</html>
+
+
+
+
+
+
+

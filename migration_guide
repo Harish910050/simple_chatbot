@@ -1,0 +1,524 @@
+# Migration Guide: Groq → Ollama + TinyLlama
+
+This document explains all the changes made to migrate the chatbot from using the **Groq API** to a local **Ollama** setup with **TinyLlama** model.
+
+---
+
+## Overview
+
+| Aspect | Before (Groq) | After (Ollama) |
+|--------|--------------|----------------|
+| **Provider** | Cloud-based Groq API | Local Ollama server |
+| **Model** | llama-3.3-70b-versatile | tinyllama |
+| **API Key** | Required (GROQ_API_KEY) | Not required |
+| **Cost** | Free tier available | Free (local) |
+| **Speed** | Fast (cloud) | Slower (local, depends on hardware) |
+| **Privacy** | Data sent to Groq | Data stays local |
+
+---
+
+## Prerequisites
+
+### System Requirements
+- **Ollama** installed on your machine
+- **Python 3.12+** (or your preferred version)
+- Virtual environment set up
+
+### Installation Steps
+
+#### 1. Install Ollama
+Download from [ollama.ai](https://ollama.ai) for your operating system (macOS, Linux, Windows).
+
+#### 2. Pull TinyLlama Model
+```bash
+ollama pull tinyllama
+```
+
+#### 3. Start Ollama Server
+```bash
+ollama serve
+```
+
+This starts the Ollama service on `http://localhost:11434` by default.
+
+---
+
+## Code Changes Made
+
+### 1. **app/config.py**
+
+**What Changed:**
+- Removed: `GROQ_API_KEY` configuration
+- Added: `OLLAMA_HOST` and updated `MODEL_NAME` to use TinyLlama
+
+**Before:**
+```python
+GROQ_API_KEY: str | None = os.getenv("GROQ_API_KEY")
+MODEL_NAME: str = os.getenv("MODEL_NAME", "llama-3.3-70b-versatile")
+```
+
+**After:**
+```python
+OLLAMA_HOST: str = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+MODEL_NAME: str = os.getenv("MODEL_NAME", "tinyllama")
+```
+
+---
+
+### 2. **app/llm.py** (MAJOR CHANGE)
+
+**What Changed:**
+- Removed: Groq SDK import and client initialization
+- Added: Direct HTTP requests to Ollama API using `urllib`
+- Changed: Function now uses Ollama's `/api/chat` endpoint
+
+**Key Implementation Details:**
+
+```python
+# Old imports
+from groq import Groq
+from groq import APIError, AuthenticationError, RateLimitError
+
+# New imports
+import json
+from urllib import error, request
+
+# Old approach: Groq client
+client = Groq(api_key=GROQ_API_KEY)
+chat_completion = client.chat.completions.create(...)
+
+# New approach: HTTP request to Ollama
+payload = {
+    "model": MODEL_NAME,
+    "messages": messages,
+    "stream": False,
+    "options": {
+        "temperature": TEMPERATURE,
+        "top_p": TOP_P,
+        "num_predict": MAX_TOKENS,
+    },
+}
+endpoint = f"{OLLAMA_HOST.rstrip('/')}/api/chat"
+req = request.Request(endpoint, data=json.dumps(payload).encode("utf-8"), ...)
+with request.urlopen(req, timeout=120) as response:
+    result = json.loads(response.read().decode("utf-8"))
+    response_text = result.get("message", {}).get("content", "")
+```
+
+**Error Handling Changed:**
+- Old: Caught `AuthenticationError`, `RateLimitError`, `APIError` from Groq
+- New: Catches generic `ConnectionError`, `RuntimeError` for Ollama connectivity
+
+---
+
+### 3. **app/api.py**
+
+**What Changed:**
+- Removed: Groq API error imports
+- Updated: Mock fallback logic (no longer checks for GROQ_API_KEY)
+- Updated: Error handling to work with Ollama exceptions
+
+**Before:**
+```python
+from groq import APIError, AuthenticationError, RateLimitError
+
+if not GROQ_API_KEY or "your_actual" in GROQ_API_KEY:
+    # Mock mode fallback
+    ...
+except (AuthenticationError, ValueError) as exc:
+    # Handle Groq auth errors
+    ...
+```
+
+**After:**
+```python
+# No Groq imports
+
+try:
+    raw_answer = get_chat_response(...)
+except (ValueError, ConnectionError, RuntimeError):
+    # Mock mode fallback for Ollama connection issues
+    ...
+```
+
+---
+
+### 4. **app/main.py**
+
+**What Changed:**
+- Updated: FastAPI app description to mention Ollama instead of Groq
+
+**Before:**
+```python
+description=(
+    "An enhanced, beginner-friendly chatbot backend built with **FastAPI** and "
+    "the **Groq** LLM API."
+)
+```
+
+**After:**
+```python
+description=(
+    "An enhanced, beginner-friendly chatbot backend built with **FastAPI** and "
+    "the **Ollama** LLM API with **TinyLlama**."
+)
+```
+
+---
+
+### 5. **app/templates/index.html**
+
+**What Changed:**
+- Updated: Page title and description meta tags
+- Updated: Header subtitle and welcome message
+
+**Before:**
+```html
+<title>AI Chatbot — Powered by Groq</title>
+<meta name="description" content="A simple, fast AI chatbot powered by Groq LLM API and FastAPI.">
+<div class="header__subtitle">Powered by Groq · LLaMA 3.3</div>
+<p>I'm an AI assistant powered by Groq's ultra-fast LLM inference...</p>
+```
+
+**After:**
+```html
+<title>AI Chatbot — Powered by Ollama</title>
+<meta name="description" content="A simple, fast AI chatbot powered by Ollama with TinyLlama and FastAPI.">
+<div class="header__subtitle">Powered by Ollama · TinyLlama</div>
+<p>I'm an AI assistant powered by Ollama with TinyLlama...</p>
+```
+
+---
+
+### 6. **requirements.txt**
+
+**What Changed:**
+- Removed: `groq==0.25.0` dependency
+- Added: `ollama` (Python client library for Ollama)
+
+**Before:**
+```
+fastapi==0.115.12
+uvicorn==0.34.3
+pydantic==2.11.7
+groq==0.25.0
+python-dotenv==1.1.0
+python-multipart==0.0.21
+Jinja2==3.1.6
+```
+
+**After:**
+```
+fastapi==0.115.12
+uvicorn==0.34.3
+pydantic==2.11.7
+python-dotenv==1.1.0
+python-multipart==0.0.21
+Jinja2==3.1.6
+ollama
+```
+
+---
+
+### 7. **.env** Configuration File
+
+**What Changed:**
+- Removed: `GROQ_API_KEY` (no longer needed)
+- Added: `OLLAMA_HOST` (optional, defaults to localhost:11434)
+- Updated: `MODEL_NAME` to `tinyllama`
+
+**Before:**
+```env
+GROQ_API_KEY=gsk_xxxxxxxxxxxxx
+MODEL_NAME=llama-3.3-70b-versatile
+TEMPERATURE=0.7
+TOP_P=1.0
+MAX_TOKENS=1024
+```
+
+**After:**
+```env
+OLLAMA_HOST=http://localhost:11434
+MODEL_NAME=tinyllama
+TEMPERATURE=0.7
+TOP_P=1.0
+MAX_TOKENS=1024
+```
+
+---
+
+## Setup Instructions
+
+### Step 1: Install Dependencies
+```bash
+pip install -r requirements.txt
+```
+
+### Step 2: Ensure Ollama is Running
+In a separate terminal, start Ollama:
+```bash
+ollama serve
+```
+
+### Step 3: Verify TinyLlama is Pulled
+```bash
+ollama list
+```
+
+Should show:
+```
+tinyllama:latest
+```
+
+If not, pull it:
+```bash
+ollama pull tinyllama
+```
+
+### Step 4: Update .env (if you have an old one)
+Replace old Groq settings with Ollama settings. See the `.env` section above.
+
+### Step 5: Start the FastAPI App
+```bash
+uvicorn app.main:app --reload
+```
+
+### Step 6: Test in Browser
+Open: `http://localhost:8000`
+
+---
+
+## Commands Reference
+
+### Essential Commands
+
+| Task | Command |
+|------|---------|
+| Pull TinyLlama model | `ollama pull tinyllama` |
+| List local models | `ollama list` |
+| Start Ollama server | `ollama serve` |
+| Check Ollama health | `curl http://localhost:11434/api/tags` |
+| Start chatbot app | `uvicorn app.main:app --reload` |
+| Install Python deps | `pip install -r requirements.txt` |
+
+### Testing Commands
+
+**Test Ollama API directly:**
+```bash
+curl -X POST http://localhost:11434/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "tinyllama",
+    "messages": [{"role": "user", "content": "Hello"}],
+    "stream": false
+  }'
+```
+
+**Test app's LLM function:**
+```bash
+python << 'EOF'
+from app.llm import get_chat_response
+response = get_chat_response("What is 2+2?")
+print(response)
+EOF
+```
+
+---
+
+## Important Fixes Applied
+
+### Fix 1: Chat History Storage (Raw Text vs HTML)
+**Issue:** The app was storing HTML-rendered Markdown in the chat history, which confused Ollama when processing conversation context.
+
+**Fix Applied:** Separated storage from display:
+- **Storage:** Raw plain text saved to history (for Ollama)
+- **Display:** HTML rendering applied only when rendering the browser UI
+
+**File Changed:** `app/api.py`
+
+**What was wrong:**
+```python
+# Old approach - stored HTML
+rendered_answer = render_markdown(raw_answer)
+add_message(session_id, "assistant", rendered_answer, metadata)
+```
+
+**What's correct now:**
+```python
+# New approach - store raw text, render for display separately
+add_message(session_id, "assistant", raw_answer, metadata)  # Raw text stored
+
+# Later, when rendering for browser:
+rendered_msg["content"] = render_markdown(msg["content"])
+```
+
+**Why this matters:** Ollama receives previous messages with HTML tags like `<strong>`, `<em>` which it doesn't understand. Now it gets clean text: "seafood is great" instead of "sea<strong>food</strong> is great".
+
+---
+
+### Fix 2: .env Configuration Mismatch
+**Issue:** The `.env` file still had old Groq settings (`MODEL_NAME=llama-3.3-70b-versatile`), causing the app to try loading a model that doesn't exist in Ollama.
+
+**Error Encountered:**
+```
+RuntimeError: Ollama returned HTTP 404: {"error":"model 'llama-3.3-70b-versatile' not found"}
+```
+
+**Fix Applied:** Updated `.env` to use Ollama configuration:
+```env
+# OLD (Groq)
+GROQ_API_KEY=gsk_xxxxxxxxxxxxx
+MODEL_NAME=llama-3.3-70b-versatile
+
+# NEW (Ollama)
+OLLAMA_HOST=http://localhost:11434
+MODEL_NAME=tinyllama
+```
+
+**Prevention:** Always verify your `.env` file matches your LLM provider when migrating.
+
+---
+
+## Troubleshooting
+
+### "Could not reach Ollama at http://localhost:11434"
+**Problem:** Ollama server is not running.
+
+**Solution:**
+```bash
+# In a separate terminal
+ollama serve
+```
+
+### "model 'tinyllama' not found" or "model 'llama-3.3-70b-versatile' not found"
+**Problem:** Either TinyLlama wasn't pulled, or the `.env` file has the wrong model name.
+
+**Solution:**
+```bash
+# Check what models you have
+ollama list
+
+# Pull tinyllama if missing
+ollama pull tinyllama
+
+# Verify .env has correct settings
+cat .env  # should show MODEL_NAME=tinyllama
+```
+
+### "Mock mode" message showing in browser
+**Possible causes:**
+1. Ollama server is not running → start it with `ollama serve`
+2. Wrong model name in `.env` → should be `tinyllama` (not `llama-3.3-70b-versatile`)
+3. FastAPI server has old config → restart with `Ctrl+C` and run again
+4. Browser cached old response → hard refresh with `Ctrl+Shift+R`
+
+### Conversation memory not working (AI doesn't remember previous messages)
+**Problem:** Chat history is stored with HTML formatting instead of raw text.
+
+**Solution:** Ensure `app/api.py` stores raw text in history, not rendered HTML. See "Fix 1: Chat History Storage" above.
+
+**Verification:**
+```bash
+python << 'EOF'
+from app.chat_history import create_session, add_message, get_history
+
+session = create_session()
+add_message(session, "user", "test")
+add_message(session, "assistant", "**bold** text")
+
+history = get_history(session)
+print("Assistant message:", history[1]["content"])
+# Should print: "**bold** text" (NOT "<strong>bold</strong> text")
+EOF
+```
+
+---
+
+## How to Apply This Migration to Another Project
+
+### Quick Checklist:
+
+- [ ] **Install Ollama** on your machine
+- [ ] **Pull your desired model** (e.g., `ollama pull tinyllama`)
+- [ ] **Remove Groq imports** and dependencies
+- [ ] **Update llm.py** to use HTTP requests to Ollama API
+- [ ] **Update config.py** to use `OLLAMA_HOST` instead of `GROQ_API_KEY`
+- [ ] **Update .env** to remove API keys and set `OLLAMA_HOST` + `MODEL_NAME`
+- [ ] **Update requirements.txt** (remove `groq`, add `ollama` if needed)
+- [ ] **Test connectivity** with `curl http://localhost:11434/api/tags`
+- [ ] **Restart the app** to pick up new environment variables
+
+### Copy-Paste Template for llm.py
+
+```python
+import json
+from urllib import error, request
+from app.config import OLLAMA_HOST, MODEL_NAME, TEMPERATURE, TOP_P, MAX_TOKENS, logger
+from app.prompts import get_system_prompt
+
+def get_chat_response(user_prompt: str, prompt_type: str | None = None, 
+                     conversation_history: list[dict[str, str]] | None = None) -> str:
+    system_prompt_content = get_system_prompt(prompt_type)
+    
+    messages = [{"role": "system", "content": system_prompt_content}]
+    if conversation_history:
+        messages.extend(conversation_history)
+    messages.append({"role": "user", "content": user_prompt})
+    
+    logger.info("Sending request to Ollama model '%s'", MODEL_NAME)
+    
+    payload = {
+        "model": MODEL_NAME,
+        "messages": messages,
+        "stream": False,
+        "options": {
+            "temperature": TEMPERATURE,
+            "top_p": TOP_P,
+            "num_predict": MAX_TOKENS,
+        },
+    }
+    
+    endpoint = f"{OLLAMA_HOST.rstrip('/')}/api/chat"
+    data = json.dumps(payload).encode("utf-8")
+    req = request.Request(endpoint, data=data, 
+                         headers={"Content-Type": "application/json"}, method="POST")
+    
+    try:
+        with request.urlopen(req, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except error.URLError as exc:
+        raise ConnectionError(f"Could not reach Ollama at {endpoint}: {exc.reason}") from exc
+    
+    response_text = result.get("message", {}).get("content", "")
+    logger.info("Received response (%d chars)", len(response_text))
+    return response_text
+```
+
+---
+
+## Key Differences Summary
+
+| Aspect | Groq | Ollama |
+|--------|------|--------|
+| **Model Download** | N/A (cloud) | Must pull locally: `ollama pull <model>` |
+| **API Calls** | SDK: `client.chat.completions.create()` | HTTP: `POST /api/chat` |
+| **Error Types** | Groq-specific exceptions | Standard `ConnectionError`, `RuntimeError` |
+| **Configuration** | API key required | Server URL + model name |
+| **Scaling** | Automatic (cloud) | Limited by local hardware |
+| **Latency** | Lower (optimized cloud) | Higher (depends on GPU/CPU) |
+
+---
+
+## Notes
+
+- This setup uses **in-memory conversation history** (resets on server restart)
+- For production, consider using **Redis** or a **database** for persistent history
+- TinyLlama is ~637MB; other models available through Ollama vary in size
+- Ollama supports many model families (Llama, Mistral, Gemma, etc.)
+
+---
+
+**Last Updated:** 2026-07-12 (v2.0 - Chat History & .env Configuration Fixes)  
+**Migration Type:** Groq API → Ollama Local  
+**Status:** ✅ Tested and Working  
+**Known Limitations:** TinyLlama is a 1B parameter model with limited context window. For better multi-turn conversations, consider using larger models like `mistral` or `neural-chat`.
